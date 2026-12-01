@@ -6,6 +6,7 @@ import { registerRoutes } from "./routes.js";
 import { testDatabaseConnection } from "./db.js";
 import { startCommunityFuelJobs } from "./services/community-fuel.service.js";
 import { startMarketplaceJobs } from "./services/fuel-marketplace.service.js";
+import { setupCors } from "./middleware/production.js";
 
 process.on('uncaughtException', (err: Error) => {
   console.error('🔥 UNCAUGHT EXCEPTION:', err);
@@ -24,6 +25,7 @@ export async function createApp(): Promise<Express> {
     }
   }
 
+  app.use(setupCors());
   app.use(express.json({ verify: rawBodySaver }));
   app.use(express.urlencoded({ extended: true, verify: rawBodySaver }));
 
