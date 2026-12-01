@@ -1,7 +1,10 @@
 import { randomUUID } from "crypto";
 import fs from "fs";
 import path from "path";
+import { eq, sql } from "drizzle-orm";
 import { ADMIN_EMAIL } from "../shared/admin.js";
+import { db } from "./db.js";
+import { users as userTable } from "../shared/schema.js";
 
 /* =========================
    TYPES
@@ -520,22 +523,72 @@ class Storage {
       smsAlertsUsedThisWeek: 0,
       ...data,
     } as User;
+    if (db) {
+      await db.execute(sql`
+        INSERT INTO users (id, name, email, password, role, phone, whatsapp_phone, subscription_tier,
+          forecasts_used_today, sms_alerts_used_this_week)
+        VALUES (${user.id}, ${user.name}, ${user.email}, ${user.password}, ${user.role}, ${user.phone || null},
+          ${user.whatsappPhone || null}, ${user.subscriptionTier || "free"},
+          ${user.forecastsUsedToday || 0}, ${user.smsAlertsUsedThisWeek || 0})
+      `);
+      const [created] = await db.select().from(userTable).where(eq(userTable.id, user.id)).limit(1);
+      if (!created) throw new Error("The new account could not be loaded from the database.");
+      const persistedUser = this.fromDatabaseUser(created);
+      this.users.push(persistedUser);
+      return persistedUser;
+    }
     this.users.push(user);
     this.persistUsers();
     return user;
   }
 
   async getUser(id: string) {
+    if (db) {
+      const [user] = await db.select().from(userTable).where(eq(userTable.id, id)).limit(1);
+      if (user) return this.fromDatabaseUser(user);
+    }
     return this.users.find(u => u.id === id);
   }
 
   async getUserByEmail(email: string) {
     const normalizedEmail = email.trim().toLowerCase();
+    if (db) {
+      const [user] = await db.select().from(userTable).where(eq(userTable.email, normalizedEmail)).limit(1);
+      if (user) return this.fromDatabaseUser(user);
+    }
     return this.users.find(u => !u.deletedAt && u.email.trim().toLowerCase() === normalizedEmail);
   }
 
   async getAllUsers() {
+    if (db) {
+      const usersById = new Map(this.users.map((user) => [user.id, user]));
+      const persistedUsers = await db.select().from(userTable);
+      for (const user of persistedUsers) {
+        usersById.set(user.id, this.fromDatabaseUser(user));
+      }
+      return [...usersById.values()].filter((user) => !user.deletedAt);
+    }
     return this.users.filter(user => !user.deletedAt);
+  }
+
+  private fromDatabaseUser(user: typeof userTable.$inferSelect): User {
+    return {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      password: user.password,
+      role: user.role,
+      createdAt: user.createdAt ?? undefined,
+      phone: user.phone ?? undefined,
+      whatsappPhone: user.whatsappPhone ?? undefined,
+      subscriptionTier: user.subscriptionTier,
+      subscriptionStartDate: user.subscriptionStartDate ?? undefined,
+      subscriptionEndDate: user.subscriptionEndDate ?? undefined,
+      assignedTerminalId: user.assignedTerminalId ?? undefined,
+      notificationPrefs: user.notificationPrefs ?? undefined,
+      forecastsUsedToday: user.forecastsUsedToday,
+      smsAlertsUsedThisWeek: user.smsAlertsUsedThisWeek,
+    };
   }
 
   async getAccountDirectory() {
@@ -585,6 +638,23 @@ class Storage {
     const user = await this.getUser(id);
     if (!user) return null;
     Object.assign(user, data);
+    if (db) {
+      await db.execute(sql`
+        UPDATE users SET name = ${user.name}, email = ${user.email}, password = ${user.password},
+          role = ${user.role}, phone = ${user.phone ?? null}, whatsapp_phone = ${user.whatsappPhone ?? null},
+          notification_prefs = ${user.notificationPrefs ? JSON.stringify(user.notificationPrefs) : null}::jsonb,
+          subscription_tier = ${user.subscriptionTier || "free"},
+          subscription_start_date = ${user.subscriptionStartDate ?? null},
+          subscription_end_date = ${user.subscriptionEndDate ?? null},
+          forecasts_used_today = ${user.forecastsUsedToday ?? 0},
+          sms_alerts_used_this_week = ${user.smsAlertsUsedThisWeek ?? 0},
+          assigned_terminal_id = ${user.assignedTerminalId ?? null}
+        WHERE id = ${id}
+      `);
+      const [updated] = await db.select().from(userTable).where(eq(userTable.id, id)).limit(1);
+      if (!updated) return null;
+      return this.fromDatabaseUser(updated);
+    }
     this.persistUsers();
     return user;
   }
