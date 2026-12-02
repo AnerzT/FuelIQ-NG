@@ -109,9 +109,6 @@ BEGIN
   RAISE EXCEPTION 'Invalid supplier offer transition';
 END
 $$;
-DROP TRIGGER IF EXISTS supplier_offers_guard_update ON supplier_offers;
-CREATE TRIGGER supplier_offers_guard_update BEFORE UPDATE ON supplier_offers
-  FOR EACH ROW EXECUTE FUNCTION public.marketplace_guard_offer_update();
 
 CREATE TABLE IF NOT EXISTS buyer_requests (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -158,6 +155,9 @@ CREATE INDEX IF NOT EXISTS supplier_offers_request_idx ON supplier_offers (reque
 CREATE INDEX IF NOT EXISTS supplier_offers_supplier_idx ON supplier_offers (supplier_user_id, status, created_at DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS supplier_offers_one_pending_per_request_supplier_idx
   ON supplier_offers (request_id, supplier_user_id) WHERE status = 'pending';
+DROP TRIGGER IF EXISTS supplier_offers_guard_update ON supplier_offers;
+CREATE TRIGGER supplier_offers_guard_update BEFORE UPDATE ON supplier_offers
+  FOR EACH ROW EXECUTE FUNCTION public.marketplace_guard_offer_update();
 
 CREATE TABLE IF NOT EXISTS business_matches (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

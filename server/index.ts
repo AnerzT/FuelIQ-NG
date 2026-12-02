@@ -18,6 +18,8 @@ process.on('unhandledRejection', (reason: any) => {
 
 export async function createApp(): Promise<Express> {
   const app = express();
+  // Vercel terminates TLS behind one proxy; required for accurate rate limiting
+  app.set("trust proxy", 1);
 
   function rawBodySaver(req: Request, res: Response, buf: Buffer, encoding: string) {
     if (buf && buf.length) {
