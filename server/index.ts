@@ -118,7 +118,7 @@ export default async function handler(req: Request, res: Response) {
   return cachedApp(req, res);
 }
 
-if (path.resolve(fileURLToPath(import.meta.url)) === path.resolve(process.argv[1])) {
+if (process.argv[1] && path.resolve(fileURLToPath(import.meta.url)) === path.resolve(process.argv[1])) {
   const PORT = process.env.PORT || 3000;
   createApp().then(app => {
     const httpServer = createServer(app);
