@@ -25,10 +25,14 @@ export async function createApp(): Promise<Express> {
     }
   }
 
+  // Apply CORS middleware first to handle preflight requests
   app.use(setupCors());
+  
+  // Parse request bodies
   app.use(express.json({ verify: rawBodySaver }));
   app.use(express.urlencoded({ extended: true, verify: rawBodySaver }));
 
+  // Health check endpoints
   app.get('/api/health', (req: Request, res: Response) => {
     res.json({ status: 'ok', timestamp: new Date().toISOString() });
   });
@@ -42,6 +46,7 @@ export async function createApp(): Promise<Express> {
     }
   });
 
+  // Register API routes before static files
   try {
     const httpServer = createServer(app);
     await registerRoutes(httpServer, app);
@@ -50,9 +55,14 @@ export async function createApp(): Promise<Express> {
     console.error('❌ Failed to initialize app:', error);
   }
 
+  // Serve static files with CORS headers already applied
   const clientDist = path.resolve(process.cwd(), "dist/client");
-  app.use(express.static(clientDist));
+  app.use(express.static(clientDist, {
+    maxAge: '1y',
+    etag: false,
+  }));
 
+  // Catch-all for SPA routing (must come after static and API routes)
   app.get("*", (req: Request, res: Response, next: NextFunction) => {
     if (req.path.startsWith("/api/")) {
       return next();
@@ -60,20 +70,39 @@ export async function createApp(): Promise<Express> {
 
     return res.sendFile(path.join(clientDist, "index.html"), (error) => {
       if (error) {
+        console.error('Error serving index.html:', error);
         next(error);
       }
     });
   });
 
+  // 404 handler for unmatched API routes
   app.use((req: Request, res: Response) => {
-    res.status(404).json({ success: false, message: `Route not found: ${req.method} ${req.path}` });
+    if (req.path.startsWith("/api/")) {
+      return res.status(404).json({ success: false, message: `Route not found: ${req.method} ${req.path}` });
+    }
+    // For non-API routes, just return 404
+    res.status(404).send('Not Found');
   });
 
+  // Global error handler (must be last)
   app.use((err: any, req: Request, res: Response, next: NextFunction) => {
     console.error('❌ Express Error:', err);
-    res.status(err.status || 500).json({
+    
+    // Avoid double responses
+    if (res.headersSent) {
+      return next(err);
+    }
+
+    const statusCode = err.status || err.statusCode || 500;
+    const isProduction = process.env.NODE_ENV === 'production';
+    
+    res.status(statusCode).json({
       success: false,
-      message: process.env.NODE_ENV === 'production' ? 'Internal server error' : err.message,
+      message: isProduction && statusCode === 500 
+        ? 'Internal server error' 
+        : err.message || 'An error occurred',
+      ...(isProduction ? {} : { error: err.stack }),
     });
   });
 
