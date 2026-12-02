@@ -40,8 +40,14 @@ export async function createApp(): Promise<Express> {
   app.get('/api/health/detailed', async (req: Request, res: Response) => {
     try {
       const dbStatus = await testDatabaseConnection?.() || 'unknown';
-      res.json({ status: 'ok', database: dbStatus });
+      res.json({ 
+        status: 'ok', 
+        database: dbStatus,
+        environment: process.env.NODE_ENV || 'development',
+        hasDatabase: !!process.env.DATABASE_URL
+      });
     } catch (error) {
+      console.error('Health check error:', error);
       res.status(500).json({ status: 'error', database: 'disconnected' });
     }
   });
@@ -87,7 +93,17 @@ export async function createApp(): Promise<Express> {
 
   // Global error handler (must be last)
   app.use((err: any, req: Request, res: Response, next: NextFunction) => {
-    console.error('❌ Express Error:', err);
+    const isApiRoute = req.path.startsWith("/api/");
+    const errorDetails = {
+      path: req.path,
+      method: req.method,
+      message: err?.message,
+      code: err?.code,
+      status: err?.status || err?.statusCode || 500,
+    };
+    
+    console.error('❌ Express Error:', errorDetails);
+    if (err?.stack) console.error('Stack:', err.stack);
     
     // Avoid double responses
     if (res.headersSent) {
@@ -97,13 +113,24 @@ export async function createApp(): Promise<Express> {
     const statusCode = err.status || err.statusCode || 500;
     const isProduction = process.env.NODE_ENV === 'production';
     
-    res.status(statusCode).json({
-      success: false,
-      message: isProduction && statusCode === 500 
-        ? 'Internal server error' 
-        : err.message || 'An error occurred',
-      ...(isProduction ? {} : { error: err.stack }),
-    });
+    if (isApiRoute) {
+      return res.status(statusCode).json({
+        success: false,
+        message: isProduction && statusCode === 500 
+          ? 'Internal server error' 
+          : err.message || 'An error occurred',
+        ...(isProduction ? {} : { error: err.stack }),
+      });
+    }
+
+    // For non-API errors, send HTML error page
+    res.status(statusCode).send(`
+      <!DOCTYPE html>
+      <html>
+      <head><title>Error</title></head>
+      <body><h1>${statusCode} Error</h1><p>${err.message || 'An error occurred'}</p></body>
+      </html>
+    `);
   });
 
   return app;

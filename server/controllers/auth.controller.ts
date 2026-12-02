@@ -58,25 +58,64 @@ export async function register(req: Request, res: Response) {
     const { name, password, phone, whatsappPhone, verificationChannel } = parsed.data;
     const email = parsed.data.email.trim().toLowerCase();
 
-    const existing = await storage.getUserByEmail(email);
-    if (existing) {
-      return res.status(400).json({ success: false, message: "Email already registered" });
+    // Check if email already exists
+    try {
+      const existing = await storage.getUserByEmail(email);
+      if (existing) {
+        return res.status(400).json({ success: false, message: "Email already registered" });
+      }
+    } catch (error) {
+      console.error("Error checking existing email:", error);
+      return res.status(500).json({ 
+        success: false, 
+        message: "Registration failed. Please try again later." 
+      });
     }
-    if (await customerIdentity.findUserByContact(phone)) {
-      return res.status(400).json({ success: false, message: "Phone number already registered" });
+
+    // Check if phone already exists
+    try {
+      if (await customerIdentity.findUserByContact(phone)) {
+        return res.status(400).json({ success: false, message: "Phone number already registered" });
+      }
+    } catch (error) {
+      console.error("Error checking existing phone:", error);
+      return res.status(500).json({ 
+        success: false, 
+        message: "Registration failed. Please try again later." 
+      });
     }
 
     const hashedPassword = await bcrypt.hash(password, 10);
 
-    const user = await storage.createUser({
-      name,
-      email,
-      password: hashedPassword,
-      phone,
-      whatsappPhone,
-      role: isAdminEmail(email) ? "admin" : "marketer",
-    });
-    const profile = await customerIdentity.ensureProfile(user.id);
+    // Create user
+    let user;
+    try {
+      user = await storage.createUser({
+        name,
+        email,
+        password: hashedPassword,
+        phone,
+        whatsappPhone,
+        role: isAdminEmail(email) ? "admin" : "marketer",
+      });
+    } catch (error) {
+      console.error("Error creating user:", error);
+      return res.status(500).json({ 
+        success: false, 
+        message: "Failed to create account. Please try again later." 
+      });
+    }
+
+    // Ensure profile exists
+    let profile;
+    try {
+      profile = await customerIdentity.ensureProfile(user.id);
+    } catch (error) {
+      console.error("Error ensuring customer profile:", error);
+      // Don't fail registration if profile creation fails - profile can be created later
+      profile = { userId: user.id };
+    }
+
     let verificationSent = false;
     try {
       await customerIdentity.issueCode(
@@ -88,6 +127,7 @@ export async function register(req: Request, res: Response) {
       verificationSent = true;
     } catch (error) {
       console.error("Could not send registration verification code:", error);
+      // Don't fail registration if verification code can't be sent
     }
 
     const { accessToken, refreshToken } = generateTokens(user);
@@ -103,7 +143,12 @@ export async function register(req: Request, res: Response) {
       },
     });
   } catch (err: any) {
-    console.error("Registration error:", err);
+    console.error("Unexpected registration error:", {
+      message: err?.message,
+      code: err?.code,
+      stack: err?.stack,
+      details: err,
+    });
     return res.status(500).json({ 
       success: false, 
       message: "Registration failed. Please try again later." 
@@ -125,20 +170,57 @@ export async function login(req: Request, res: Response) {
     const { password } = parsed.data;
     const contact = parsed.data.email.trim();
 
-    const user = await storage.getUserByEmail(contact.toLowerCase()) || await customerIdentity.findUserByContact(contact);
+    let user;
+    try {
+      user = await storage.getUserByEmail(contact.toLowerCase());
+      if (!user) {
+        user = await customerIdentity.findUserByContact(contact);
+      }
+    } catch (error) {
+      console.error("Error fetching user during login:", error);
+      return res.status(500).json({ 
+        success: false, 
+        message: "Login failed. Please try again later." 
+      });
+    }
+
     if (!user || user.deletedAt) {
       return res.status(401).json({ success: false, message: "Invalid credentials" });
     }
 
-    const valid = await bcrypt.compare(password, user.password);
+    let valid = false;
+    try {
+      valid = await bcrypt.compare(password, user.password);
+    } catch (error) {
+      console.error("Error comparing password:", error);
+      return res.status(500).json({ 
+        success: false, 
+        message: "Login failed. Please try again later." 
+      });
+    }
+
     if (!valid) {
       return res.status(401).json({ success: false, message: "Invalid credentials" });
     }
 
     const role = effectiveRole(user);
-    if (user.role !== role) await storage.updateUser(user.id, { role });
-    const profile = await customerIdentity.ensureProfile(user.id);
-    await customerIdentity.updateProfile(user.id, { lastLoginAt: new Date() });
+    if (user.role !== role) {
+      try {
+        await storage.updateUser(user.id, { role });
+      } catch (error) {
+        console.error("Error updating user role:", error);
+      }
+    }
+
+    let profile;
+    try {
+      profile = await customerIdentity.ensureProfile(user.id);
+      await customerIdentity.updateProfile(user.id, { lastLoginAt: new Date() });
+    } catch (error) {
+      console.error("Error updating profile:", error);
+      profile = { userId: user.id };
+    }
+
     const { accessToken, refreshToken } = generateTokens(user);
 
     return res.json({
@@ -150,7 +232,12 @@ export async function login(req: Request, res: Response) {
       },
     });
   } catch (err: any) {
-    console.error("Login error:", err);
+    console.error("Unexpected login error:", {
+      message: err?.message,
+      code: err?.code,
+      stack: err?.stack,
+      details: err,
+    });
     return res.status(500).json({ 
       success: false, 
       message: "Login failed. Please try again later." 
