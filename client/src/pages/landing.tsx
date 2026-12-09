@@ -153,7 +153,7 @@ export default function Landing() {
       <section className="relative min-h-screen flex items-center overflow-hidden" data-testid="section-hero">
         <div
           className="hero-backdrop absolute inset-0 bg-cover bg-center bg-no-repeat"
-          style={{ backgroundImage: "url('/refinery-hero.svg')" }}
+          style={{ backgroundImage: "url('/refinery-hero.png')" }}
           aria-hidden="true"
         />
         <div className="absolute inset-0 bg-gradient-to-r from-[#060b18]/95 via-[#060b18]/75 to-[#060b18]/35" />
