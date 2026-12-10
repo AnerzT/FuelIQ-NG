@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useEffect, useCallback } from "react";
 import type { User } from "@shared/schema";
+import { readAuthResponse } from "./auth-response";
 
 interface AuthContextType {
   user: User | null;
@@ -63,17 +64,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email, password }),
     });
-    if (!res.ok) {
-      const err = await res.json();
-      throw new Error(err.message || "Login failed");
-    }
-    const json = await res.json();
+    const json = await readAuthResponse(res, "Login");
     const authData = json.data || json;
     const tokenValue = authData.token || authData.accessToken;
-    if (!tokenValue) {
+    if (typeof tokenValue !== "string" || !tokenValue) {
       throw new Error("Login response did not include a token");
     }
-    if (!authData.user?.id) {
+    if (typeof authData.user?.id !== "string" || !authData.user.id) {
       throw new Error("Login response did not include account details");
     }
     localStorage.setItem("fueliq_token", tokenValue);
@@ -87,17 +84,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(regData),
     });
-    if (!res.ok) {
-      const err = await res.json();
-      throw new Error(err.message || "Registration failed");
-    }
-    const json = await res.json();
+    const json = await readAuthResponse(res, "Registration");
     const authData = json.data || json;
     const tokenValue = authData.token || authData.accessToken;
-    if (!tokenValue) {
+    if (typeof tokenValue !== "string" || !tokenValue) {
       throw new Error("Registration response did not include a token");
     }
-    if (!authData.user?.id) {
+    if (typeof authData.user?.id !== "string" || !authData.user.id) {
       throw new Error("Registration response did not include account details");
     }
     localStorage.setItem("fueliq_token", tokenValue);

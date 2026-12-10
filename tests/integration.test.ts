@@ -93,6 +93,14 @@ test("authentication, explicit administrator role, and forecast data requirement
   assert.equal((await request("/api/terminals", "GET", undefined, false)).status, 401);
   const badLogin = await request("/api/auth/login", "POST", { email: "missing@example.invalid", password: "wrong" }, false);
   assert.equal(badLogin.status, 401);
+  assert.equal((await badLogin.json()).message, "Invalid credentials");
+  const { ADMIN_EMAIL } = await import("../shared/admin.js");
+  const login = await request("/api/auth/login", "POST", { email: ADMIN_EMAIL, password: "example-password" }, false);
+  assert.equal(login.status, 200);
+  const loginData = (await login.json()).data;
+  assert.equal(loginData.user.id, userId);
+  assert.equal(typeof loginData.accessToken, "string");
+  assert.equal(loginData.user.password, undefined);
   await storage.updateUser(userId, { role: "admin" });
   assert.equal((await request("/api/admin/terminals")).status, 200);
   const signal = await request("/api/signals", "POST", {

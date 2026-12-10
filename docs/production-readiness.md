@@ -97,6 +97,34 @@ For Vercel, set `DATABASE_URL`, `JWT_SECRET`, and `JWT_REFRESH_SECRET` in the
 project's environment-variable settings instead. Supplying this project
 reference does not establish that it is a safe staging database.
 
+### Login failure investigation
+
+The login form sends `POST /api/auth/login` to the Express API. The handler
+uses the application's users, bcrypt password hashes, customer profiles and
+JWTs; it does not call Supabase Auth. Handler errors are logged as `Login error`
+and returned as JSON. A platform or startup failure before Express handles the
+request can instead return plain text or HTML. The browser now reports an
+invalid response and HTTP status rather than exposing a JSON parsing exception
+or the response body. This does not resolve an underlying server failure.
+
+The reported deployed error has not been traced to a specific cause: Vercel
+runtime logs and deployed environment settings were unavailable, and the
+deployment hostname could not be resolved from the investigation environment.
+A successful deployment status does not establish that its function starts.
+In Vercel, inspect the runtime logs for a single login request and cold-start
+errors, without sharing credentials or request bodies. Privately verify that
+the production environment has a valid `DATABASE_URL` and distinct
+`JWT_SECRET` and `JWT_REFRESH_SECRET` values of at least 32 characters.
+Check database connectivity, schema and grants against the actual deployment
+before applying any changes; never reset existing data. The detailed health
+endpoint can report connectivity only if the function starts.
+
+Supabase PostgreSQL can host the existing application tables through
+`DATABASE_URL`, subject to schema, TLS, grants and RLS verification. This is
+separate from adopting Supabase Auth: existing bcrypt hashes, custom JWT claims,
+profile records, account verification and authorization would need an explicit
+compatibility and migration plan before changing authentication providers.
+
 - Required for the API: `JWT_SECRET` and `JWT_REFRESH_SECRET` are distinct
   secrets; production requires at least 32 characters each. `SESSION_SECRET`
   can serve as one legacy fallback, but cannot be used for both. `OTP_SECRET`
