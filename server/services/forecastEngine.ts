@@ -18,12 +18,11 @@ export function computeForecast(
   history: PriceHistoryEntry[],
   productType: string = "PMS"
 ): ForecastResult {
-  // Base price from history or default
-  const latestPrice = history.length > 0 
-    ? history.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())[0]?.price 
-    : 620;
-  
-  const basePrice = latestPrice || 620;
+  const latestPrice = [...history].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())[0]?.price;
+  if (typeof latestPrice !== "number" || !Number.isFinite(latestPrice) || latestPrice <= 0) {
+    throw new Error("A valid price observation is required to generate a forecast.");
+  }
+  const basePrice = latestPrice;
   
   // Calculate signal impacts
   const vesselImpact = getVesselActivityImpact(signal.vesselActivity);
@@ -201,7 +200,7 @@ export function generateMultiProductForecast(
     const signal = signals[product];
     const productHistory = history[product] || [];
     
-    if (signal) {
+    if (signal && productHistory.length > 0) {
       results[product] = computeForecast(signal, productHistory, product);
     }
   }

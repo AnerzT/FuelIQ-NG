@@ -1797,30 +1797,31 @@ function SettingsTab({ user, token, fetchFn, notifPrefs, refetchNotifPrefs }: { 
         },
       });
 
-      const deleteAccountMutation = useMutation({
-        mutationFn: async () => {
-          const response = await fetch("/api/account", {
-            method: "DELETE",
-            headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-            body: JSON.stringify({ password: deletionPassword }),
-          });
-          if (!response.ok) {
-            const result = await response.json().catch(() => null);
-            throw new Error(result?.message || "Account deletion failed.");
-          }
-        },
-        onSuccess: () => {
-          logout();
-          setLocation("/");
-        },
-        onError: (error) => setDeletionError((error as Error).message),
-      });
       return res.json();
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/notifications/preferences"] });
       refetchNotifPrefs();
     },
+  });
+
+  const deleteAccountMutation = useMutation({
+    mutationFn: async () => {
+      const response = await fetch("/api/account", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ password: deletionPassword }),
+      });
+      if (!response.ok) {
+        const result = await response.json().catch(() => null);
+        throw new Error(result?.message || "Account deletion failed.");
+      }
+    },
+    onSuccess: () => {
+      logout();
+      setLocation("/");
+    },
+    onError: (error: Error) => setDeletionError(error.message),
   });
 
   const tierLabels: Record<string, { label: string; color: string }> = {

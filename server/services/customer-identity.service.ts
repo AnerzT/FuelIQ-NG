@@ -181,7 +181,7 @@ class CustomerIdentityService {
         await tx.execute(sql`DELETE FROM customer_verifications WHERE user_id = ${userId}`);
         await tx.execute(sql`
           UPDATE profiles SET email_verified = false, phone_verified = false,
-            account_status = 'suspended', notification_preferences = '{}'::jsonb, updated_at = ${now}
+            account_status = 'suspended', notification_preferences = '{}'::jsonb, updated_at = ${now.toISOString()}
           WHERE user_id = ${userId}
         `);
         await tx.execute(sql`
@@ -189,19 +189,19 @@ class CustomerIdentityService {
             business_category = 'other', station_name = NULL, terminal_name = NULL,
             state = NULL, lga = NULL, city = NULL, products = '{}',
             customer_verified = false, business_verified = false,
-            business_contact_public = false, official_nnpc_authorisation = false, updated_at = ${now}
+            business_contact_public = false, official_nnpc_authorisation = false, updated_at = ${now.toISOString()}
           WHERE user_id = ${userId}
         `);
         await tx.execute(sql`
           UPDATE stations SET operator_name = 'Deleted customer', contact_phone = 'Removed',
             business_email = ${anonymizedEmail}, business_registration_details = NULL,
-            approval_status = 'suspended', updated_at = ${now}
+            approval_status = 'suspended', updated_at = ${now.toISOString()}
           WHERE owner_user_id = ${userId}
         `);
         await tx.execute(sql`
           UPDATE registered_terminals SET operator_name = 'Deleted customer', contact_phone = 'Removed',
             business_email = ${anonymizedEmail}, business_registration_details = NULL,
-            approval_status = 'suspended', updated_at = ${now}
+            approval_status = 'suspended', updated_at = ${now.toISOString()}
           WHERE owner_user_id = ${userId}
         `);
         await tx.execute(sql`
@@ -210,11 +210,11 @@ class CustomerIdentityService {
             approval_status = 'suspended', active = false
           WHERE owner_user_id = ${userId}
         `);
-        await tx.execute(sql`UPDATE marketplace_listings SET status = 'archived', updated_at = ${now}
+        await tx.execute(sql`UPDATE marketplace_listings SET status = 'archived', updated_at = ${now.toISOString()}
           WHERE owner_user_id = ${userId} AND status NOT IN ('archived', 'rejected')`);
-        await tx.execute(sql`UPDATE buyer_requests SET status = 'closed', updated_at = ${now}
+        await tx.execute(sql`UPDATE buyer_requests SET status = 'closed', updated_at = ${now.toISOString()}
           WHERE buyer_user_id = ${userId} AND status IN ('open', 'paused')`);
-        await tx.execute(sql`UPDATE supplier_offers SET status = 'withdrawn', updated_at = ${now}
+        await tx.execute(sql`UPDATE supplier_offers SET status = 'withdrawn', updated_at = ${now.toISOString()}
           WHERE supplier_user_id = ${userId} AND status = 'pending'`);
       });
       return;
@@ -255,7 +255,7 @@ class CustomerIdentityService {
         await tx.execute(sql`
           INSERT INTO customer_verifications
             (user_id, channel, purpose, target, code_hash, expires_at, attempts, consumed_at, created_at)
-          VALUES (${userId}, ${channel}, ${purpose}, ${target}, ${record.codeHash}, ${record.expiresAt}, 0, NULL, ${now})
+          VALUES (${userId}, ${channel}, ${purpose}, ${target}, ${record.codeHash}, ${record.expiresAt.toISOString()}, 0, NULL, ${now.toISOString()})
         `);
       });
     } else {
@@ -330,7 +330,7 @@ class CustomerIdentityService {
         if (patch.notificationPreferences !== undefined) {
           assignments.push(sql`notification_preferences = ${JSON.stringify(patch.notificationPreferences)}::jsonb`);
         }
-        if (patch.lastLoginAt !== undefined) assignments.push(sql`last_login_at = ${patch.lastLoginAt}`);
+        if (patch.lastLoginAt !== undefined) assignments.push(sql`last_login_at = ${patch.lastLoginAt?.toISOString() ?? null}`);
         assignments.push(sql`updated_at = now()`);
         await tx.execute(sql`
           UPDATE profiles SET ${sql.join(assignments, sql`, `)} WHERE user_id = ${userId}

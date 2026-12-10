@@ -327,7 +327,7 @@ export default function Admin() {
         {activeTab === "signals" && <SignalsPanel token={token} fetchFn={fetchFn} toast={toast} />}
         {activeTab === "history" && <HistoryPanel token={token} fetchFn={fetchFn} />}
         {activeTab === "subscriptions" && <SubscriptionsPanel token={token} fetchFn={fetchFn} toast={toast} />}
-        {activeTab === "payments" && <PaymentRequestsPanel token={token} fetchFn={fetchFn} toast={toast} />}
+        {activeTab === "payments" && <SubscriptionsPanel token={token} fetchFn={fetchFn} toast={toast} showPayments />}
         {activeTab === "fuel-finder" && <AdminFuelFinderPanel token={token} fetchFn={fetchFn} toast={toast} />}
       </main>
     </div>
@@ -852,7 +852,7 @@ function HistoryPanel({ token, fetchFn }: { token: string | null; fetchFn: any }
   );
 }
 
-function SubscriptionsPanel({ token, fetchFn, toast }: { token: string | null; fetchFn: any; toast: any }) {
+function SubscriptionsPanel({ token, fetchFn, toast, showPayments = false }: { token: string | null; fetchFn: any; toast: any; showPayments?: boolean }) {
   const { data: subs, isLoading } = useQuery<SubUser[]>({
     queryKey: ["/api/admin/subscriptions"],
     queryFn: fetchFn,
@@ -992,6 +992,8 @@ function SubscriptionsPanel({ token, fetchFn, toast }: { token: string | null; f
       </div>
     );
   }
+
+  if (showPayments) return <PaymentRequestsPanel token={token} fetchFn={fetchFn} toast={toast} />;
 
   const stats = {
     total: subs?.length || 0,

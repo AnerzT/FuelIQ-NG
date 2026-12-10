@@ -6,3 +6,6 @@ vite.config.ts.*
 *.tar.gz
 /generated/prisma
 data
+.env
+.env.*
+!.env.example

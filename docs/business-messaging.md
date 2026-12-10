@@ -4,7 +4,7 @@ The messaging feature reuses FuelIQ customer authentication and verification. It
 
 ## Database and storage setup
 
-Apply migrations `0003_business_messaging.sql` and `0004_messaging_storage.sql` after `0002_community_fuel.sql` to the configured PostgreSQL/Supabase database. The migrations create the messaging tables, participant-based RLS, audit and moderation records, and—when Supabase Storage is available—a private `messaging-private` bucket restricted to the service role.
+Review migrations `0003_business_messaging.sql` and `0004_messaging_storage.sql` after `0002_community_fuel.sql` using the controlled procedure in [production-readiness.md](production-readiness.md). The migrations define messaging tables, participant-based RLS, audit and moderation records, and—when Supabase Storage is available—a private `messaging-private` bucket restricted to the service role.
 
 Configure these server-side environment variables for attachments:
 

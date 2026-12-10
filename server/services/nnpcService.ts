@@ -9,6 +9,9 @@ const SYNC_INTERVAL = Number.isFinite(parsedSyncInterval) && parsedSyncInterval 
   ? parsedSyncInterval
   : 300_000;
 const USING_MOCK_NNPC = process.env.USE_MOCK_NNPC === "true";
+if (USING_MOCK_NNPC && process.env.NODE_ENV === "production") {
+  throw new Error("USE_MOCK_NNPC cannot be enabled in production.");
+}
 const AUTO_SYNC_ENABLED = process.env.AUTO_SYNC_NNPC === "true" ||
   (Boolean(NNPC_API_KEY) && process.env.AUTO_SYNC_NNPC !== "false");
 
@@ -171,7 +174,9 @@ async function generateForecastsFromNNPC(nnpcData: NNPCPricesResponse): Promise<
       };
 
       // Fix TS2554: getPriceHistory expects 3 args — was missing productType
-      const priceHistory = await storage.getPriceHistory(terminal.id, 30, "PMS");
+      const priceHistory = (await storage.getPriceHistory(terminal.id, 30, "PMS"))
+        .filter((entry) => entry.source !== "sample" && entry.source !== "mock" && Number.isFinite(entry.price) && entry.price > 0);
+      if (!priceHistory.length) continue;
       const fxRates = await storage.getFxRates(10);
       const nnpcFeed = {
         source: "NNPC",
@@ -278,6 +283,7 @@ export async function getNNPCPrice(productType: string = "PMS"): Promise<{
   price: number;
   location: string;
   effectiveDate: Date;
+  source: "mock" | "NNPC API";
 } | null> {
   try {
     const nnpcData = await fetchNNPCPrices();
@@ -291,6 +297,7 @@ export async function getNNPCPrice(productType: string = "PMS"): Promise<{
           price: product.price,
           location: product.location,
           effectiveDate: new Date(product.effectiveDate),
+          source: USING_MOCK_NNPC ? "mock" : "NNPC API",
         };
       }
     }
@@ -299,24 +306,6 @@ export async function getNNPCPrice(productType: string = "PMS"): Promise<{
     console.error(`❌ Failed to get NNPC price for ${productType}:`, error);
     return null;
   }
-}
-
-export async function getNNPCPriceHistory(
-  productType: string = "PMS",
-  days: number = 30
-): Promise<Array<{ date: Date; price: number; location: string }>> {
-  const history = [];
-  const basePrice = MOCK_NNPC_PRICES[productType as keyof typeof MOCK_NNPC_PRICES]?.price || 620;
-  const location = MOCK_NNPC_PRICES[productType as keyof typeof MOCK_NNPC_PRICES]?.location || "Apapa";
-  const now = new Date();
-  for (let i = days; i >= 0; i--) {
-    const date = new Date(now);
-    date.setDate(date.getDate() - i);
-    const variation = (Math.random() - 0.5) * 20;
-    const price = Math.round(basePrice + variation);
-    history.push({ date, price, location });
-  }
-  return history;
 }
 
 export async function isNNPCAvailable(): Promise<boolean> {
@@ -360,7 +349,6 @@ if (AUTO_SYNC_ENABLED) {
 export default {
   syncNNPCData,
   getNNPCPrice,
-  getNNPCPriceHistory,
   isNNPCAvailable,
   getNNPCSyncStatus,
 };

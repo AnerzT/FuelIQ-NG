@@ -161,7 +161,7 @@ class FuelFinderStorage {
       if (patch.phone !== undefined) assignments.push(sql`phone = ${patch.phone}`);
       if (patch.active !== undefined) assignments.push(sql`active = ${patch.active}`);
       if (!assignments.length) return this.getStation(id);
-      assignments.push(sql`updated_at = ${new Date()}`);
+      assignments.push(sql`updated_at = now()`);
       await db.execute(sql`
         UPDATE fuel_finder_stations
         SET ${sql.join(assignments, sql`, `)}
@@ -224,7 +224,7 @@ class FuelFinderStorage {
         await db.transaction(async (transaction) => {
           const claimed = await transaction.execute(sql`
             UPDATE fuel_finder_alerts
-            SET active = false, triggered_at = ${new Date()}
+            SET active = false, triggered_at = now()
             WHERE id = ${alert.id} AND active = true
             RETURNING id
           `);
@@ -295,7 +295,7 @@ class FuelFinderStorage {
       return db.transaction(async (transaction) => {
         const updated = await transaction.execute(sql`
           UPDATE fuel_finder_reports
-          SET status = ${status}, reviewed_at = ${reviewedAt}, reviewed_by = ${reviewedBy}
+          SET status = ${status}, reviewed_at = ${reviewedAt.toISOString()}, reviewed_by = ${reviewedBy}
           WHERE id = ${id} AND status = 'pending'
           RETURNING id
         `);
@@ -388,7 +388,7 @@ class FuelFinderStorage {
     if (db) {
       const updated = await db.execute(sql`
         UPDATE fuel_finder_alert_events
-        SET read_at = ${new Date()}
+        SET read_at = now()
         WHERE id = ${id} AND user_id = ${userId}
         RETURNING id
       `);

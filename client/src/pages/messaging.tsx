@@ -47,6 +47,7 @@ type Conversation = {
   lastMessageAt?: string;
   unreadCount: number;
   archivedAt?: string;
+  mutedUntil?: string | null;
 };
 type Attachment = { id: string; fileName: string; mimeType: string; sizeBytes: number };
 type Message = {

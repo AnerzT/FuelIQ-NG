@@ -1,11 +1,7 @@
 import type { Request, Response, NextFunction } from "express";
 import jwt from "jsonwebtoken";
 import { ADMIN_EMAIL } from "../../shared/admin.js";
-
-const JWT_SECRET = process.env.JWT_SECRET || process.env.SESSION_SECRET || "your-secret-key";
-if (!JWT_SECRET) {
-  throw new Error("JWT_SECRET or SESSION_SECRET environment variable is required");
-}
+import { JWT_SECRET } from "../auth-secrets.js";
 
 import type { SubscriptionTier } from "../../shared/schema.js";
 

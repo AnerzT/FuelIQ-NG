@@ -330,17 +330,17 @@ export async function registerRoutes(
 
   app.get("/api/terminals", requireAuth, getTerminals);
 
-  app.get("/api/forecast/multi/:terminalId", ...withTier, getMultiProductForecasts);
+  app.get("/api/forecast/multi/:terminalId", ...withTier, requireTerminalAccess(), getMultiProductForecasts);
   app.get("/api/forecast/:terminalId", ...withTier, requireTerminalAccess(), withDataDelay(), getForecast as any);
-  app.post("/api/forecast", ...withTier, requireForecastQuota(), createForecast);
+  app.post("/api/forecast", ...adminMiddleware, createForecast);
   app.post("/api/forecast/generate/:terminalId", ...withTier, requireTerminalAccess(), requireForecastQuota(), generateForecast as any);
   app.post("/api/forecast/score/:terminalId", ...withTier, requireTier("pro"), requireTerminalAccess(), requireForecastQuota(), scoreForecast as any);
   app.get("/api/forecasts/history", ...withTier, getForecastHistory);
 
   app.get("/api/signals/:terminalId", ...withTier, requireTerminalAccess(), getSignals);
-  app.post("/api/signals", requireAuth, createSignal);
+  app.post("/api/signals", ...adminMiddleware, createSignal);
 
-  app.get("/api/terminals/:id/price-history", ...withTier, withDataDelay(), getPriceHistory);
+  app.get("/api/terminals/:id/price-history", ...withTier, requireTerminalAccess(), withDataDelay(), getPriceHistory);
 
   app.get("/api/admin/terminals", ...adminMiddleware, adminGetTerminals);
   app.patch("/api/admin/terminals/:id", ...adminMiddleware, adminToggleTerminal);
@@ -425,17 +425,6 @@ export async function registerRoutes(
   app.get("/api/refinery/status", ...withTier, getRefineryStatus);
   app.get("/api/regulations", ...withTier, requireTier("pro"), getRegulations);
   app.get("/api/regulations/high-impact", ...withTier, requireTier("pro"), getHighImpactRegulations);
-
-  // Debug endpoint – no authentication required
-  app.get("/api/debug/terminals", async (req, res) => {
-    try {
-      const terminals = await storage.getAllTerminals();
-      res.json(terminals);
-    } catch (err) {
-      console.error("Debug terminals error:", err);
-      res.status(500).json({ error: String(err) });
-    }
-  });
 
   return httpServer;
 }

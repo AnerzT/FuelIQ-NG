@@ -6,6 +6,10 @@ import * as schema from "../shared/schema.js";
 
 let dbInstance: PostgresJsDatabase<typeof schema> | null = null;
 
+if (process.env.NODE_ENV === "production" && !process.env.DATABASE_URL) {
+  throw new Error("DATABASE_URL must be configured in production.");
+}
+
 export async function getDb(): Promise<PostgresJsDatabase<typeof schema>> {
   if (dbInstance) return dbInstance;
 
@@ -18,6 +22,8 @@ export async function getDb(): Promise<PostgresJsDatabase<typeof schema>> {
     max: 1,
     idle_timeout: 20,
     connect_timeout: 10,
+    prepare: false,
+    ...(process.env.NODE_ENV === "production" ? { ssl: "verify-full" as const } : {}),
   });
 
   dbInstance = drizzle(client, { schema });
@@ -32,7 +38,8 @@ export async function testDatabaseConnection() {
   try {
     await db.execute(sql`SELECT 1`);
     return "connected";
-  } catch {
+  } catch (error) {
+    console.error("Database connection check failed:", error instanceof Error ? error.name : "UnknownError");
     return "disconnected";
   }
 }
