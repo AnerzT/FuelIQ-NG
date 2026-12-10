@@ -1,5 +1,9 @@
 # Subscription payments
 
+**Not production-ready:** bank-transfer requests currently use local
+process/file storage, which is not durable or shared on Vercel. Review payment
+idempotency and webhook behavior against an isolated deployment before use.
+
 The subscription page uses Stripe Checkout when both `STRIPE_SECRET_KEY` and
 `STRIPE_WEBHOOK_SECRET` are configured. Configure the Stripe webhook endpoint
 as `/api/payment/webhook`; the server activates a plan only after a signed,

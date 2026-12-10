@@ -149,6 +149,7 @@ type Transaction = {
   type: "buy" | "sell";
   volume: number;
   price: number;
+  date?: Date;
 };
 
 type FxRate = {
@@ -231,8 +232,7 @@ class Storage {
     this.users = this.loadUsers();
     let adminsUpdated = false;
     for (const user of this.users) {
-      const shouldBeAdmin = user.email.trim().toLowerCase() === ADMIN_EMAIL;
-      const role = shouldBeAdmin ? "admin" : user.role === "admin" ? "marketer" : user.role;
+      const role = user.role === "admin" && user.email.trim().toLowerCase() !== ADMIN_EMAIL ? "marketer" : user.role;
       if (user.role !== role) {
         user.role = role;
         adminsUpdated = true;
@@ -252,6 +252,7 @@ class Storage {
         forecasts: ["createdAt"],
         signals: ["createdAt"],
         inventory: ["createdAt", "lastUpdated"],
+        transactions: ["date"],
         priceHistory: ["date"],
         refineryUpdates: ["createdAt"],
         regulationUpdates: ["effectiveDate", "createdAt"],
@@ -274,7 +275,7 @@ class Storage {
         "regulationUpdates",
         "accountDeletionAudits",
       ]) {
-        if (Array.isArray(state[key]) && state[key].length > 0) {
+        if (Array.isArray(state[key])) {
           const fields = dateFields[key] || [];
           (this as any)[key] = state[key].map((item: Record<string, unknown>) => {
             const restored = { ...item };
@@ -318,6 +319,7 @@ class Storage {
   }
 
   private seedLocalData() {
+    const demo = process.env.NODE_ENV !== "production" && process.env.FUELIQ_ENABLE_DEMO_DATA === "true";
     const terminalSeeds = [
       ["Apapa", "Lagos", "APA"],
       ["Calabar", "Cross River", "CAL"],
@@ -332,6 +334,7 @@ class Storage {
     for (const [name, state, code] of terminalSeeds) {
       const id = `terminal-${code.toLowerCase()}`;
       this.terminals.push({ id, name, state, code, active: true });
+      if (!demo) continue;
 
       const signalValues: Record<string, string> = {
         APA: "High|Weak|Medium|Low",
@@ -394,6 +397,7 @@ class Storage {
       }
     }
 
+    if (!demo) return;
     this.refineryUpdates.push(
       {
         id: "refinery-dangote",
@@ -467,43 +471,7 @@ class Storage {
   }
 
   async getTraderSignals(limit: number) {
-    if (this.traderSignals.length > 0) {
-      return this.traderSignals.slice(0, limit);
-    }
-
-    const now = new Date();
-    const fallback: TraderSignal[] = [
-      {
-        id: randomUUID(),
-        userId: "system",
-        userName: "Market AI",
-        message: "Warri terminal queue is heavy and supplies are tightening, expect bullish pressure on PMS.",
-        sentimentScore: 0.65,
-        impactScore: 0.55,
-        terminalId: "",
-        productType: "PMS",
-        detectedTerminal: "Warri",
-        detectedProduct: "PMS",
-        keywords: ["queue", "tightening", "bullish"],
-        createdAt: new Date(now.getTime() - 1000 * 60 * 35),
-      },
-      {
-        id: randomUUID(),
-        userId: "system",
-        userName: "Market AI",
-        message: "Port Harcourt refinery maintenance is causing lower diesel output and bearish pressure on AGO.",
-        sentimentScore: -0.6,
-        impactScore: 0.45,
-        terminalId: "",
-        productType: "AGO",
-        detectedTerminal: "Port Harcourt",
-        detectedProduct: "AGO",
-        keywords: ["maintenance", "lower output", "bearish"],
-        createdAt: new Date(now.getTime() - 1000 * 60 * 90),
-      },
-    ];
-
-    return fallback.slice(0, limit);
+    return this.traderSignals.slice(0, limit);
   }
 
   async getTraderSignalsByTerminal(terminalId: string, limit: number) {
@@ -545,7 +513,7 @@ class Storage {
   async getUser(id: string) {
     if (db) {
       const [user] = await db.select().from(userTable).where(eq(userTable.id, id)).limit(1);
-      if (user) return this.fromDatabaseUser(user);
+      return user ? this.fromDatabaseUser(user) : undefined;
     }
     return this.users.find(u => u.id === id);
   }
@@ -554,19 +522,15 @@ class Storage {
     const normalizedEmail = email.trim().toLowerCase();
     if (db) {
       const [user] = await db.select().from(userTable).where(eq(userTable.email, normalizedEmail)).limit(1);
-      if (user) return this.fromDatabaseUser(user);
+      return user ? this.fromDatabaseUser(user) : undefined;
     }
     return this.users.find(u => !u.deletedAt && u.email.trim().toLowerCase() === normalizedEmail);
   }
 
   async getAllUsers() {
     if (db) {
-      const usersById = new Map(this.users.map((user) => [user.id, user]));
       const persistedUsers = await db.select().from(userTable);
-      for (const user of persistedUsers) {
-        usersById.set(user.id, this.fromDatabaseUser(user));
-      }
-      return [...usersById.values()].filter((user) => !user.deletedAt);
+      return persistedUsers.map((user) => this.fromDatabaseUser(user));
     }
     return this.users.filter(user => !user.deletedAt);
   }
@@ -644,8 +608,8 @@ class Storage {
           role = ${user.role}, phone = ${user.phone ?? null}, whatsapp_phone = ${user.whatsappPhone ?? null},
           notification_prefs = ${user.notificationPrefs ? JSON.stringify(user.notificationPrefs) : null}::jsonb,
           subscription_tier = ${user.subscriptionTier || "free"},
-          subscription_start_date = ${user.subscriptionStartDate ?? null},
-          subscription_end_date = ${user.subscriptionEndDate ?? null},
+          subscription_start_date = ${user.subscriptionStartDate?.toISOString() ?? null},
+          subscription_end_date = ${user.subscriptionEndDate?.toISOString() ?? null},
           forecasts_used_today = ${user.forecastsUsedToday ?? 0},
           sms_alerts_used_this_week = ${user.smsAlertsUsedThisWeek ?? 0},
           assigned_terminal_id = ${user.assignedTerminalId ?? null}
@@ -776,6 +740,7 @@ class Storage {
   async createDepot(data: Partial<Depot>) {
     const depot: Depot = { id: randomUUID(), ...data } as Depot;
     this.depots.push(depot);
+    this.persistState();
     return depot;
   }
 
@@ -959,22 +924,32 @@ class Storage {
     return enriched;
   }
 
-  async updateInventory(id: string, data: Partial<Inventory>) {
-    const item = await this.getInventoryItem(id);
-    if (!item) return null;
-    Object.assign(item, data);
-    (item as any).lastUpdated = new Date();
-    const terminal = this.terminals.find(t => t.id === item.terminalId);
-    (item as any).terminalName = terminal?.name || (item as any).terminalName || null;
-    this.persistState();
-    return item;
-  }
+  async recordInventoryTransaction(userId: string, inventoryId: string, type: "buy" | "sell", volume: number, price: number) {
+    const item = this.inventory.find((candidate) => candidate.id === inventoryId);
+    if (!item) return { status: "not_found" as const };
+    if (item.userId !== userId) return { status: "forbidden" as const };
+    if (type === "sell" && volume > item.volumeLitres) return { status: "insufficient" as const };
 
-  async createTransaction(data: Partial<Transaction>) {
-    const tx: Transaction = { id: randomUUID(), ...data } as Transaction;
+    const newVolume = type === "buy" ? item.volumeLitres + volume : item.volumeLitres - volume;
+    const newAverage = type === "buy"
+      ? (item.averageCost * item.volumeLitres + price * volume) / newVolume
+      : item.averageCost;
+    if (!Number.isFinite(newVolume) || !Number.isFinite(newAverage)) return { status: "invalid" as const };
+
+    const previous = { volumeLitres: item.volumeLitres, averageCost: item.averageCost, lastUpdated: item.lastUpdated };
+    const tx: Transaction = { id: randomUUID(), inventoryId, type, volume, price, date: new Date() };
+    item.volumeLitres = newVolume;
+    item.averageCost = newAverage;
+    item.lastUpdated = tx.date;
     this.transactions.push(tx);
-    this.persistState();
-    return tx;
+    try {
+      this.persistState();
+    } catch (error) {
+      Object.assign(item, previous);
+      this.transactions.pop();
+      throw error;
+    }
+    return { status: "ok" as const, transaction: tx };
   }
 
   async getTransactions(inventoryId: string) {
@@ -990,6 +965,7 @@ class Storage {
       ...data,
     } as FxRate;
     this.fxRates.unshift(rate);
+    this.persistState();
     return rate;
   }
 
@@ -1025,83 +1001,11 @@ class Storage {
   /* ================= PLACEHOLDERS ================= */
 
   async getRefineryUpdates(limit: number) {
-    if (this.refineryUpdates.length > 0) {
-      return this.refineryUpdates.slice(0, limit);
-    }
-
-    const fallbackUpdates: RefineryUpdate[] = [
-      {
-        id: randomUUID(),
-        refineryName: "Dangote Refinery",
-        productionCapacity: 650000,
-        operationalStatus: "operational",
-        pmsOutputEstimate: 450000,
-        dieselOutputEstimate: 120000,
-        jetOutputEstimate: 60000,
-        createdAt: new Date(),
-      },
-      {
-        id: randomUUID(),
-        refineryName: "Port Harcourt Refinery",
-        productionCapacity: 420000,
-        operationalStatus: "maintenance",
-        pmsOutputEstimate: 0,
-        dieselOutputEstimate: 0,
-        jetOutputEstimate: 0,
-        createdAt: new Date(Date.now() - 1000 * 60 * 60 * 6),
-      },
-      {
-        id: randomUUID(),
-        refineryName: "Warri Refinery",
-        productionCapacity: 500000,
-        operationalStatus: "operational",
-        pmsOutputEstimate: 380000,
-        dieselOutputEstimate: 110000,
-        jetOutputEstimate: 45000,
-        createdAt: new Date(Date.now() - 1000 * 60 * 60 * 12),
-      },
-    ];
-
-    return fallbackUpdates.slice(0, limit);
+    return this.refineryUpdates.slice(0, limit);
   }
 
   async getRegulationUpdates(limit: number) {
-    if (this.regulationUpdates.length > 0) {
-      return this.regulationUpdates.slice(0, limit);
-    }
-
-    const now = new Date();
-    const fallback: RegulationUpdate[] = [
-      {
-        id: randomUUID(),
-        title: "NNPC Price Adjustment",
-        summary: "Pump price was adjusted due to FX pressure and supply constraints.",
-        impactLevel: "medium",
-        effectiveDate: new Date(now.getTime() + 1000 * 60 * 60 * 24),
-        source: "Government",
-        createdAt: new Date(now.getTime() - 1000 * 60 * 35),
-      },
-      {
-        id: randomUUID(),
-        title: "Fuel Import Quota Review",
-        summary: "Regulators are reviewing import quotas that may shift wholesale margins.",
-        impactLevel: "high",
-        effectiveDate: new Date(now.getTime() + 1000 * 60 * 60 * 72),
-        source: "Ministry of Petroleum",
-        createdAt: new Date(now.getTime() - 1000 * 60 * 80),
-      },
-      {
-        id: randomUUID(),
-        title: "Safety Compliance Update",
-        summary: "New refinery safety rules are being introduced to reduce downtime risk.",
-        impactLevel: "low",
-        effectiveDate: new Date(now.getTime() + 1000 * 60 * 60 * 48),
-        source: "Nigerian Safety Board",
-        createdAt: new Date(now.getTime() - 1000 * 60 * 180),
-      },
-    ];
-
-    return fallback.slice(0, limit);
+    return this.regulationUpdates.slice(0, limit);
   }
 
   async getHighImpactRegulations() {

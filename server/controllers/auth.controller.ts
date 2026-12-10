@@ -7,18 +7,14 @@ import { ADMIN_EMAIL } from "../../shared/admin.js";
 import { verifyToken, type AuthRequest } from "../middleware/auth.js";
 import { ensureString } from "../utils/params.js";
 import { customerIdentity, type VerificationChannel } from "../services/customer-identity.service.js";
-
-const JWT_SECRET = process.env.JWT_SECRET || process.env.SESSION_SECRET || "your-secret-key";
-const JWT_REFRESH_SECRET =
-  process.env.JWT_REFRESH_SECRET || process.env.SESSION_SECRET || "your-refresh-secret";
+import { JWT_SECRET, JWT_REFRESH_SECRET } from "../auth-secrets.js";
 
 function isAdminEmail(email: string) {
   return email.trim().toLowerCase() === ADMIN_EMAIL;
 }
 
 function effectiveRole(user: { email: string; role: string }) {
-  if (isAdminEmail(user.email)) return "admin";
-  return user.role === "admin" ? "marketer" : user.role;
+  return user.role === "admin" && !isAdminEmail(user.email) ? "marketer" : user.role;
 }
 
 function publicUser<T extends { password: string }>(user: T): Omit<T, "password"> {
@@ -74,7 +70,7 @@ export async function register(req: Request, res: Response) {
       password: hashedPassword,
       phone,
       whatsappPhone,
-      role: isAdminEmail(email) ? "admin" : "marketer",
+      role: "marketer",
     });
     const profile = await customerIdentity.ensureProfile(user.id);
     let verificationSent = false;

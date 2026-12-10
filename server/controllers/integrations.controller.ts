@@ -1,7 +1,8 @@
 import type { Response } from "express";
 import type { AuthRequest } from "../middleware/auth.js";
 import { storage } from "../storage.js";
-import { syncNNPCData, getNNPCPrice, getNNPCPriceHistory, getNNPCSyncStatus } from "../services/nnpcService.js";
+import { syncNNPCData, getNNPCPrice, getNNPCSyncStatus } from "../services/nnpcService.js";
+import { syncFxRate } from "../services/fxService.js";
 import { ensureString, ensureNumber } from "../utils/params.js";
 
 export async function getNnpcPrice(req: AuthRequest, res: Response) {
@@ -36,16 +37,10 @@ export async function triggerNnpcSyncAndRecalculate(req: AuthRequest, res: Respo
     if (!syncResult.success) {
       return res.status(500).json({ success: false, message: "NNPC sync failed, cannot recalculate" });
     }
-    const terminals = await storage.getAllTerminals();
-    let recalculated = 0;
-    for (const terminal of terminals) {
-      const signal = await storage.getLatestSignal(terminal.id);
-      if (signal) recalculated++;
-    }
     return res.json({
       success: true,
-      message: "NNPC sync and forecast recalculation completed",
-      data: { syncResult, forecastsRecalculated: recalculated },
+      message: "NNPC sync completed",
+      data: { syncResult },
     });
   } catch (err: any) {
     return res.status(500).json({ success: false, message: err.message });
@@ -53,14 +48,7 @@ export async function triggerNnpcSyncAndRecalculate(req: AuthRequest, res: Respo
 }
 
 export async function getNnpcPriceHistory(req: AuthRequest, res: Response) {
-  try {
-    const productType = ensureString(req.query.productType, "PMS");
-    const days = ensureNumber(req.query.days, 30);
-    const history = await getNNPCPriceHistory(productType, days);
-    return res.json({ success: true, data: history });
-  } catch (err: any) {
-    return res.status(500).json({ success: false, message: err.message });
-  }
+  return res.status(503).json({ success: false, message: "NNPC price history is not available." });
 }
 
 export async function getNnpcStatus(req: AuthRequest, res: Response) {
@@ -73,30 +61,18 @@ export async function getNnpcStatus(req: AuthRequest, res: Response) {
 }
 
 export async function getVesselTracking(req: AuthRequest, res: Response) {
-  try {
-    const vessels = [
-      { id: "VSL001", name: "MT APAPA STAR", location: "Apapa Port", eta: "2026-03-25", status: "berthed" },
-      { id: "VSL002", name: "MT LAGOS PRIDE", location: "Approaching", eta: "2026-03-26", status: "en-route" },
-      { id: "VSL003", name: "MT WARRI QUEEN", location: "Warri Port", eta: "2026-03-24", status: "berthed" },
-    ];
-    return res.json({ success: true, data: vessels });
-  } catch (err: any) {
-    return res.status(500).json({ success: false, message: err.message });
-  }
+  return res.status(503).json({ success: false, message: "Vessel tracking is not configured." });
 }
 
 export async function triggerVesselSignalUpdate(req: AuthRequest, res: Response) {
-  try {
-    return res.json({ success: true, message: "Vessel signals updated successfully", data: { updated: 3 } });
-  } catch (err: any) {
-    return res.status(500).json({ success: false, message: err.message });
-  }
+  return res.status(503).json({ success: false, message: "Vessel tracking is not configured." });
 }
 
 export async function getFxRate(req: AuthRequest, res: Response) {
   try {
     const rates = await storage.getFxRates(1);
-    const latestRate = rates[0] || { rate: 1500, source: "CBN", createdAt: new Date() };
+    const latestRate = rates[0];
+    if (!latestRate) return res.status(404).json({ success: false, message: "FX rate is not available." });
     return res.json({ success: true, data: { usd: latestRate.rate, source: latestRate.source, updatedAt: latestRate.createdAt } });
   } catch (err: any) {
     return res.status(500).json({ success: false, message: err.message });
@@ -105,20 +81,15 @@ export async function getFxRate(req: AuthRequest, res: Response) {
 
 export async function triggerFxSync(req: AuthRequest, res: Response) {
   try {
-    const mockRate = { rate: 1500 + Math.random() * 50, source: "CBN" };
-    await storage.createFxRate(mockRate);
-    return res.json({ success: true, message: "FX rates synced successfully", data: mockRate });
-  } catch (err: any) {
-    return res.status(500).json({ success: false, message: err.message });
+    const result = await syncFxRate();
+    return res.json({ success: true, message: "FX rates synced successfully", data: result });
+  } catch {
+    return res.status(503).json({ success: false, message: "FX provider is unavailable or not configured." });
   }
 }
 
 export async function triggerFxSignalUpdate(req: AuthRequest, res: Response) {
-  try {
-    return res.json({ success: true, message: "FX signals updated successfully", data: { updated: 5 } });
-  } catch (err: any) {
-    return res.status(500).json({ success: false, message: err.message });
-  }
+  return res.status(503).json({ success: false, message: "FX signal updates are not configured." });
 }
 
 export async function getMarketOverview(req: AuthRequest, res: Response) {
@@ -131,8 +102,8 @@ export async function getMarketOverview(req: AuthRequest, res: Response) {
       data: {
         terminals: terminals.length,
         activeSignals: signals.filter(Boolean).length,
-        fxRate: fxRate?.rate || 1500,
-        marketSentiment: "bullish",
+        fxRate: fxRate?.rate ?? null,
+        marketSentiment: null,
         lastUpdated: new Date(),
       },
     });

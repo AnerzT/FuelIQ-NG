@@ -1,7 +1,7 @@
 import type { Response } from "express";
 import { storage } from "../storage.js";
 import type { AuthRequest } from "../middleware/auth.js";
-import { ensureString, ensureNumber, ensureBoolean } from "../utils/params.js";
+import { ensureString, ensureNumber, ensureBoolean, parseFiniteNumber } from "../utils/params.js";
 
 export async function getDepots(req: AuthRequest, res: Response) {
   try {
@@ -55,13 +55,17 @@ export async function getDepotPrices(req: AuthRequest, res: Response) {
 
 export async function createDepotPrice(req: AuthRequest, res: Response) {
   try {
-    const { depotId, productType, price } = req.body;
+    const { depotId, productType, price } = req.body || {};
+    const parsedPrice = parseFiniteNumber(price);
+    if (parsedPrice === undefined || parsedPrice <= 0) {
+      return res.status(400).json({ success: false, message: "Enter a positive price." });
+    }
     const depot = await storage.getDepot(ensureString(depotId));
     if (!depot) return res.status(404).json({ success: false, message: "Depot not found" });
     const depotPrice = await storage.createDepotPrice({
       depotId: ensureString(depotId),
       productType: ensureString(productType, "PMS"),
-      price: ensureNumber(price, 0),
+      price: parsedPrice,
       source: "admin",
     });
     return res.status(201).json({ success: true, data: depotPrice });
@@ -73,7 +77,10 @@ export async function createDepotPrice(req: AuthRequest, res: Response) {
 export async function updateDepotPrice(req: AuthRequest, res: Response) {
   try {
     const id = ensureString(req.params.id);
-    const price = ensureNumber(req.body.price);
+    const price = parseFiniteNumber(req.body?.price);
+    if (price === undefined || price <= 0) {
+      return res.status(400).json({ success: false, message: "Enter a positive price." });
+    }
     const updated = await storage.updateDepotPrice(id, price);
     if (!updated) return res.status(404).json({ success: false, message: "Depot price not found" });
     return res.json({ success: true, data: updated });

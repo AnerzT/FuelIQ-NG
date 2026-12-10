@@ -522,7 +522,7 @@ class CommunityFuelService {
             VALUES (${existingOperatorUpdate.id}, ${existingOperatorUpdate.priceNaira}, ${existingOperatorUpdate.sourceType}, ${existingOperatorUpdate.validationStatus}, ${userId})
           `);
           const [updated] = fromDb<Submission>(await tx.execute(sql`
-            UPDATE price_submissions SET price_naira = ${input.priceNaira}, observed_at = ${input.observedAt},
+            UPDATE price_submissions SET price_naira = ${input.priceNaira}, observed_at = ${input.observedAt.toISOString()},
               submitted_at = now(), last_confirmed_at = NULL, availability = ${input.availability},
               comments = ${input.comments || null}, validation_status = ${status},
               moderation_status = ${reasons.length ? "under_review" : "published"},
@@ -545,7 +545,7 @@ class CommunityFuelService {
           VALUES
             (${userId}, ${input.stationId || null}, ${input.terminalId || null}, ${key}, ${input.locationName}, ${input.brand},
              ${input.category}, ${input.fuelType}, ${input.priceNaira}, ${input.unit}, ${input.state}, ${input.lga}, ${input.city},
-             ${input.latitude}, ${input.longitude}, ${input.observedAt}, NULL, ${input.availability}, ${input.comments || null},
+             ${input.latitude}, ${input.longitude}, ${input.observedAt.toISOString()}, NULL, ${input.availability}, ${input.comments || null},
              ${sourceType}, ${status}, ${reasons.length ? "under_review" : "published"}, ${JSON.stringify(reasons)}::jsonb, ${reportingPeriod})
           RETURNING *
         `));

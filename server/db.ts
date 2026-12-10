@@ -1,10 +1,16 @@
+import "./env.js";
 import { drizzle } from "drizzle-orm/postgres-js";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { sql } from "drizzle-orm";
 import * as schema from "../shared/schema.js";
+import { databaseOptions } from "./db-config.js";
 
 let dbInstance: PostgresJsDatabase<typeof schema> | null = null;
+
+if (process.env.NODE_ENV === "production" && !process.env.DATABASE_URL) {
+  throw new Error("DATABASE_URL must be configured in production.");
+}
 
 export async function getDb(): Promise<PostgresJsDatabase<typeof schema>> {
   if (dbInstance) return dbInstance;
@@ -14,11 +20,7 @@ export async function getDb(): Promise<PostgresJsDatabase<typeof schema>> {
     throw new Error("DATABASE_URL not set");
   }
 
-  const client = postgres(databaseUrl, {
-    max: 1,
-    idle_timeout: 20,
-    connect_timeout: 10,
-  });
+  const client = postgres(databaseUrl, databaseOptions(databaseUrl));
 
   dbInstance = drizzle(client, { schema });
   return dbInstance;
@@ -32,7 +34,8 @@ export async function testDatabaseConnection() {
   try {
     await db.execute(sql`SELECT 1`);
     return "connected";
-  } catch {
+  } catch (error) {
+    console.error("Database connection check failed:", error instanceof Error ? error.name : "UnknownError");
     return "disconnected";
   }
 }

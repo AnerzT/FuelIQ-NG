@@ -5,6 +5,7 @@ import { storage } from "../storage.js";
 import type { AuthRequest } from "../middleware/auth.js";
 import { customerIdentity } from "../services/customer-identity.service.js";
 import { ensureString } from "../utils/params.js";
+import { db } from "../db.js";
 
 const DELETION_EMAIL_DOMAIN = "deleted.invalid";
 
@@ -18,6 +19,7 @@ function respondError(res: Response, error: unknown) {
 }
 
 export async function deleteOwnAccount(req: AuthRequest, res: Response) {
+  if (db) return res.status(503).json({ success: false, message: "Account deletion is temporarily unavailable. Contact support." });
   const userId = ensureString(req.userId);
   const password = typeof req.body?.password === "string" ? req.body.password : "";
   if (!userId) return res.status(401).json({ success: false, message: "Authentication required." });
@@ -50,6 +52,7 @@ export async function adminListAccounts(_req: AuthRequest, res: Response) {
 }
 
 export async function adminDeleteAccount(req: AuthRequest, res: Response) {
+  if (db) return res.status(503).json({ success: false, message: "Account deletion is temporarily unavailable. Contact support." });
   const actorUserId = ensureString(req.userId);
   const targetUserId = ensureString(req.params.userId);
   const confirmedEmail = typeof req.body?.confirmEmail === "string" ? req.body.confirmEmail.trim().toLowerCase() : "";

@@ -1,6 +1,7 @@
 import type { Response } from "express";
 import { storage } from "../storage.js";
 import { insertForecastSchema } from "../../shared/schema.js";
+import { isAdminUser } from "../../shared/admin.js";
 import type { AuthRequest } from "../middleware/auth.js";
 import { computeForecast } from "../services/forecastEngine.js";
 import { computeForecastScore } from "../services/forecastScoring.js";
@@ -104,7 +105,9 @@ export async function generateForecast(req: AuthRequest, res: Response) {
       policyRisk: signal.policyRisk ?? "unknown",
     };
 
-    const history = await storage.getPriceHistory(terminalId, 30, productType);
+    const history = (await storage.getPriceHistory(terminalId, 30, productType))
+      .filter((entry) => entry.source !== "sample" && entry.source !== "mock" && Number.isFinite(entry.price) && entry.price > 0);
+    if (!history.length) return res.status(422).json({ success: false, message: "A non-sample price observation is required to generate a forecast." });
     const result = computeForecast(normalizedSignal, history, productType);
 
     const forecastData: any = {
@@ -143,9 +146,17 @@ export async function generateForecast(req: AuthRequest, res: Response) {
 
 export async function getForecastHistory(req: AuthRequest, res: Response) {
   try {
-    const terminalId = ensureString(req.query.terminalId);
+    let terminalId = ensureString(req.query.terminalId);
     const productType = ensureString(req.query.productType);
     const { page, limit, offset } = parsePagination(req.query, 50, 200);
+    const user = await storage.getUser(ensureString(req.userId));
+    if (!user) return res.status(401).json({ success: false, message: "Unauthorized" });
+    if (!isAdminUser(user) && user.assignedTerminalId) {
+      if (terminalId && terminalId !== user.assignedTerminalId) {
+        return res.status(403).json({ success: false, message: "Forbidden: Access to this terminal denied" });
+      }
+      terminalId = user.assignedTerminalId;
+    }
 
     let allForecasts: any[];
     if (terminalId) {
@@ -196,10 +207,12 @@ export async function scoreForecast(req: AuthRequest, res: Response) {
       policyRisk: signal.policyRisk ?? "unknown",
     };
 
-    const [history, fxRates] = await Promise.all([
+    const [priceHistory, fxRates] = await Promise.all([
       storage.getPriceHistory(terminalId, 30, productType),
       storage.getFxRates(10),
     ]);
+    const history = priceHistory.filter((entry) => entry.source !== "sample" && entry.source !== "mock" && Number.isFinite(entry.price) && entry.price > 0);
+    if (!history.length) return res.status(422).json({ success: false, message: "A non-sample price observation is required to generate a forecast." });
     const nnpcFeed = null;
 
     const score = computeForecastScore({

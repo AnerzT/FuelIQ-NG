@@ -1,7 +1,8 @@
 import type { Request, Response } from "express";
 import { storage } from "../storage.js";
 import type { AuthRequest } from "../middleware/auth.js";
-import { ensureString, ensureNumber } from "../utils/params.js";
+import { PRODUCT_TYPES } from "../../shared/schema.js";
+import { ensureString, parseFiniteNumber } from "../utils/params.js";
 
 export async function getInventory(req: AuthRequest, res: Response) {
   try {
@@ -26,35 +27,15 @@ export async function getInventoryWithPnL(req: AuthRequest, res: Response) {
       inventory.map(async (item) => {
         const transactions = await storage.getTransactions(item.id);
 
-        const totalBought = transactions
-          .filter(t => t.type === "buy")
-          .reduce((sum, t) => sum + t.volume * t.price, 0);
-
-        const totalSold = transactions
-          .filter(t => t.type === "sell")
-          .reduce((sum, t) => sum + t.volume * t.price, 0);
-
-        const volumeBought = transactions
-          .filter(t => t.type === "buy")
-          .reduce((sum, t) => sum + t.volume, 0);
-
-        const volumeSold = transactions
-          .filter(t => t.type === "sell")
-          .reduce((sum, t) => sum + t.volume, 0);
-
-        const currentVolume = volumeBought - volumeSold;
-        const averageCost = volumeBought > 0 ? totalBought / volumeBought : 0;
-
-        const realizedPnL = totalSold - (volumeSold * averageCost);
+        const realizedPnL = transactions.some((transaction) => transaction.type === "sell") ? null : 0;
 
         return {
           ...item,
-          currentVolume,
-          averageCost,
-          currentValue: currentVolume * averageCost,
+          currentVolume: item.volumeLitres,
+          currentValue: item.volumeLitres * item.averageCost,
           realizedPnL,
-          unrealizedPnL: 0,
-          totalPnL: realizedPnL,
+          unrealizedPnL: null,
+          totalPnL: null,
         };
       })
     );
@@ -70,7 +51,12 @@ export async function createInventory(req: AuthRequest, res: Response) {
     const userId = ensureString(req.userId);
     if (!userId) return res.status(401).json({ success: false, message: "Unauthorized" });
 
-    const { terminalId, productType, volumeLitres, averageCost } = req.body;
+    const { terminalId, productType = "PMS", volumeLitres, averageCost } = req.body || {};
+    const volume = parseFiniteNumber(volumeLitres);
+    const cost = parseFiniteNumber(averageCost);
+    if (!PRODUCT_TYPES.some((product) => product === productType) || volume === undefined || volume <= 0 || cost === undefined || cost <= 0) {
+      return res.status(400).json({ success: false, message: "Choose a valid product and enter a positive volume and cost." });
+    }
 
     const terminal = await storage.getTerminal(ensureString(terminalId));
     if (!terminal) return res.status(404).json({ success: false, message: "Terminal not found" });
@@ -78,9 +64,9 @@ export async function createInventory(req: AuthRequest, res: Response) {
     const inventory = await storage.createInventory({
       userId,
       terminalId: ensureString(terminalId),
-      productType: ensureString(productType, "PMS"),
-      volumeLitres: ensureNumber(volumeLitres, 0),
-      averageCost: ensureNumber(averageCost, 0),
+      productType,
+      volumeLitres: volume,
+      averageCost: cost,
     });
 
     return res.status(201).json({ success: true, data: inventory });
@@ -94,44 +80,19 @@ export async function createTransaction(req: AuthRequest, res: Response) {
     const userId = ensureString(req.userId);
     if (!userId) return res.status(401).json({ success: false, message: "Unauthorized" });
 
-    const { inventoryId, type, volume, price } = req.body;
-
-    const inventoryItem = await storage.getInventoryItem(ensureString(inventoryId));
-    if (!inventoryItem) return res.status(404).json({ success: false, message: "Inventory not found" });
-
-    if (inventoryItem.userId !== userId) {
-      return res.status(403).json({ success: false, message: "Forbidden" });
+    const { inventoryId, type, volume, price } = req.body || {};
+    const id = ensureString(inventoryId);
+    const parsedVolume = parseFiniteNumber(volume);
+    const parsedPrice = parseFiniteNumber(price);
+    if (!id || (type !== "buy" && type !== "sell") || parsedVolume === undefined || parsedVolume <= 0 || parsedPrice === undefined || parsedPrice <= 0) {
+      return res.status(400).json({ success: false, message: "Enter a valid transaction type, positive volume and positive price." });
     }
-
-    const transaction = await storage.createTransaction({
-      inventoryId: ensureString(inventoryId),
-      type,
-      volume: ensureNumber(volume),
-      price: ensureNumber(price),
-    });
-
-    if (type === "buy") {
-      const newVolume = inventoryItem.volumeLitres + ensureNumber(volume);
-
-      const newAvgCost =
-        ((inventoryItem.averageCost * inventoryItem.volumeLitres) +
-          (ensureNumber(price) * ensureNumber(volume))) / newVolume;
-
-      await storage.updateInventory(inventoryId, {
-        volumeLitres: newVolume,
-        averageCost: newAvgCost,
-      });
-    }
-
-    if (type === "sell") {
-      const newVolume = inventoryItem.volumeLitres - ensureNumber(volume);
-
-      await storage.updateInventory(inventoryId, {
-        volumeLitres: newVolume,
-      });
-    }
-
-    return res.status(201).json({ success: true, data: transaction });
+    const result = await storage.recordInventoryTransaction(userId, id, type, parsedVolume, parsedPrice);
+    if (result.status === "not_found") return res.status(404).json({ success: false, message: "Inventory not found" });
+    if (result.status === "forbidden") return res.status(403).json({ success: false, message: "Forbidden" });
+    if (result.status === "insufficient") return res.status(409).json({ success: false, message: "Insufficient inventory volume." });
+    if (result.status === "invalid") return res.status(400).json({ success: false, message: "Transaction values are too large." });
+    return res.status(201).json({ success: true, data: result.transaction });
 
   } catch (err: any) {
     return res.status(500).json({ success: false, message: err.message });

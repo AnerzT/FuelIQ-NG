@@ -2,14 +2,13 @@ import type { Request, Response, NextFunction, RequestHandler } from "express";
 import { storage } from "../storage.js";
 import { TIER_LIMITS, type SubscriptionTier } from "../../shared/schema.js";
 import jwt from "jsonwebtoken";
-import { ADMIN_EMAIL } from "../../shared/admin.js";
+import { isAdminUser } from "../../shared/admin.js";
 import { customerIdentity } from "../services/customer-identity.service.js";
-
-const JWT_SECRET = process.env.JWT_SECRET || process.env.SESSION_SECRET || "your-secret-key";
+import { JWT_SECRET } from "../auth-secrets.js";
 
 export async function requireAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
   const authHeader = req.headers.authorization;
-  if (!authHeader) {
+  if (!authHeader?.startsWith("Bearer ")) {
     res.status(401).json({ success: false, message: "Unauthorized" });
     return;
   }
@@ -20,8 +19,16 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
     return;
   }
 
+  let decoded: jwt.JwtPayload;
   try {
-    const decoded = jwt.verify(token, JWT_SECRET) as any;
+    const payload = jwt.verify(token, JWT_SECRET);
+    if (typeof payload === "string") throw new Error("Invalid token payload");
+    decoded = payload;
+  } catch {
+    res.status(401).json({ success: false, message: "Invalid token" });
+    return;
+  }
+  try {
     const userId = decoded.userId || decoded.id;
     if (typeof userId !== "string") {
       res.status(401).json({ success: false, message: "Invalid token" });
@@ -37,7 +44,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
     (req as any).user = account;
     next();
   } catch (error) {
-    res.status(401).json({ success: false, message: "Invalid token" });
+    next(error);
   }
 }
 
@@ -60,9 +67,8 @@ export function requireAdmin(req: Request, res: Response, next: NextFunction): v
   const user = (req as any).user;
   if (
     !user ||
-    user.role !== "admin" ||
     typeof user.email !== "string" ||
-    user.email.trim().toLowerCase() !== ADMIN_EMAIL
+    !isAdminUser(user)
   ) {
     res.status(403).json({ success: false, message: "Forbidden: Admin access required" });
     return;
@@ -105,7 +111,7 @@ export function requireTier(requiredTier: SubscriptionTier) {
         elite: 3,
         enterprise: 4,
       };
-      if (tierLevels[userTier] < tierLevels[requiredTier]) {
+      if (!Object.hasOwn(tierLevels, userTier) || tierLevels[userTier] < tierLevels[requiredTier]) {
         res.status(403).json({ success: false, message: "Upgrade required" });
         return;
       }
@@ -120,12 +126,12 @@ export function requireTerminalAccess() {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const user = (req as any).user;
-      const terminalId = req.params.terminalId;
+      const terminalId = req.params.terminalId || req.params.id;
       if (!user) {
         res.status(401).json({ success: false, message: "Unauthorized" });
         return;
       }
-      if (user.role === "admin" || !user.assignedTerminalId || user.assignedTerminalId === terminalId) {
+      if ((typeof user.email === "string" && isAdminUser(user)) || !user.assignedTerminalId || user.assignedTerminalId === terminalId) {
         next();
       } else {
         res.status(403).json({ success: false, message: "Forbidden: Access to this terminal denied" });
@@ -168,7 +174,7 @@ export function withDataDelay(): RequestHandler {
 
       const user = (req as any).user;
       const tier = user?.subscriptionTier as SubscriptionTier || "free";
-      const delay = TIER_LIMITS[tier]?.dataDelay || 60;
+      const delay = TIER_LIMITS[tier]?.dataDelay ?? 60;
       if (delay > 0) {
         await new Promise(resolve => setTimeout(resolve, delay * 1000));
       }

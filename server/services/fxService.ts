@@ -15,9 +15,10 @@ async function fetchLiveFxRate(): Promise<number | null> {
   }
 
   try {
-    const url = FX_API_KEY
-      ? `${FX_API_URL}?base=USD&symbols=NGN&access_key=${FX_API_KEY}`
-      : `${FX_API_URL}?base=USD&symbols=NGN`;
+    const url = new URL(FX_API_URL);
+    url.searchParams.set("base", "USD");
+    url.searchParams.set("symbols", "NGN");
+    url.searchParams.set("access_key", FX_API_KEY);
 
     const response = await fetch(url, {
       headers: { Accept: "application/json" },
@@ -32,22 +33,16 @@ async function fetchLiveFxRate(): Promise<number | null> {
     const data = (await response.json()) as FxApiResponse;
     const ngnRate = data.rates?.NGN;
 
-    if (typeof ngnRate !== "number" || ngnRate <= 0) {
+    if (data.success !== true || data.base !== "USD" || typeof ngnRate !== "number" || !Number.isFinite(ngnRate) || ngnRate <= 0) {
       console.error("[FX] Invalid rate in API response");
       return null;
     }
 
     return ngnRate;
-  } catch (err: any) {
-    console.error(`[FX] Fetch failed: ${err.message}`);
+  } catch {
+    console.error("[FX] Fetch failed");
     return null;
   }
-}
-
-function simulateFxRate(): number {
-  const baseRate = 1550;
-  const variance = Math.round((Math.random() - 0.5) * 100);
-  return baseRate + variance;
 }
 
 export interface FxVolatility {
@@ -73,21 +68,19 @@ function classifyTrend(changePercent: number): "strengthening" | "weakening" | "
 
 export async function syncFxRate(): Promise<{
   rate: number;
-  source: "api" | "simulated";
+  source: "api";
   volatility: FxVolatility;
 }> {
-  let rate = await fetchLiveFxRate();
-  const source: "api" | "simulated" = rate !== null ? "api" : "simulated";
-
+  const rate = await fetchLiveFxRate();
   if (rate === null) {
-    rate = simulateFxRate();
+    throw new Error("FX provider is unavailable or not configured.");
   }
+  const source = "api" as const;
 
   await storage.createFxRate({
-    fromCurrency: "USD",
-    toCurrency: "NGN",
     rate,
-  } as any);
+    source,
+  });
 
   const recentRates = await storage.getFxRates(2);
   const previousRate = recentRates.length > 1 ? recentRates[1].rate : null;
@@ -115,13 +108,7 @@ export async function getFxVolatility(): Promise<FxVolatility> {
   const recentRates = await storage.getFxRates(10);
 
   if (recentRates.length === 0) {
-    return {
-      currentRate: 0,
-      previousRate: null,
-      changePercent: 0,
-      volatilityLevel: "Low",
-      trend: "stable",
-    };
+    throw new Error("FX rate is not available.");
   }
 
   const current = recentRates[0].rate;

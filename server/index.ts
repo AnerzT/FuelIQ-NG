@@ -1,3 +1,4 @@
+import "./env.js";
 import express, { type Express, type Request, type Response, type NextFunction } from "express";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -6,15 +7,7 @@ import { registerRoutes } from "./routes.js";
 import { testDatabaseConnection } from "./db.js";
 import { startCommunityFuelJobs } from "./services/community-fuel.service.js";
 import { startMarketplaceJobs } from "./services/fuel-marketplace.service.js";
-import { setupCors } from "./middleware/production.js";
-
-process.on('uncaughtException', (err: Error) => {
-  console.error('🔥 UNCAUGHT EXCEPTION:', err);
-});
-
-process.on('unhandledRejection', (reason: any) => {
-  console.error('⚠️ UNHANDLED REJECTION:', reason);
-});
+import { setupCors, setupHelmet } from "./middleware/production.js";
 
 export async function createApp(): Promise<Express> {
   const app = express();
@@ -29,6 +22,7 @@ export async function createApp(): Promise<Express> {
 
   // Apply CORS middleware first to handle preflight requests
   app.use(setupCors());
+  app.use(setupHelmet());
   
   // Parse request bodies
   app.use(express.json({ verify: rawBodySaver }));
@@ -42,20 +36,17 @@ export async function createApp(): Promise<Express> {
   app.get('/api/health/detailed', async (req: Request, res: Response) => {
     try {
       const dbStatus = await testDatabaseConnection?.() || 'unknown';
-      res.json({ status: 'ok', database: dbStatus });
+      res.status(dbStatus === 'connected' ? 200 : 503).json({
+        status: dbStatus === 'connected' ? 'ok' : 'degraded',
+        database: dbStatus,
+      });
     } catch (error) {
       res.status(500).json({ status: 'error', database: 'disconnected' });
     }
   });
 
-  // Register API routes before static files
-  try {
-    const httpServer = createServer(app);
-    await registerRoutes(httpServer, app);
-    console.log('✅ Routes registered successfully');
-  } catch (error) {
-    console.error('❌ Failed to initialize app:', error);
-  }
+  const httpServer = createServer(app);
+  await registerRoutes(httpServer, app);
 
   // Serve static files with CORS headers already applied
   const clientDist = path.resolve(process.cwd(), "dist/client");
@@ -101,7 +92,7 @@ export async function createApp(): Promise<Express> {
     
     res.status(statusCode).json({
       success: false,
-      message: isProduction && statusCode === 500 
+      message: isProduction && statusCode >= 500
         ? 'Internal server error' 
         : err.message || 'An error occurred',
       ...(isProduction ? {} : { error: err.stack }),
@@ -111,16 +102,17 @@ export async function createApp(): Promise<Express> {
   return app;
 }
 
-let cachedApp: Express | null = null;
+let cachedApp: Promise<Express> | undefined;
 
 export default async function handler(req: Request, res: Response) {
-  if (!cachedApp) {
-    cachedApp = await createApp();
-  }
-  return cachedApp(req, res);
+  cachedApp ??= createApp().catch((error) => {
+    cachedApp = undefined;
+    throw error;
+  });
+  return (await cachedApp)(req, res);
 }
 
-if (path.resolve(fileURLToPath(import.meta.url)) === path.resolve(process.argv[1])) {
+if (process.argv[1] && path.resolve(fileURLToPath(import.meta.url)) === path.resolve(process.argv[1])) {
   const PORT = process.env.PORT || 3000;
   createApp().then(app => {
     const httpServer = createServer(app);

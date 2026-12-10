@@ -10,18 +10,27 @@ export function ensureString(param: any, defaultValue: string = ''): string {
 }
 
 export function ensureNumber(param: any, defaultValue: number = 0): number {
+  if (typeof param === "number") return Number.isFinite(param) ? param : defaultValue;
   const str = ensureString(param);
   const num = parseInt(str, 10);
   return isNaN(num) ? defaultValue : num;
 }
 
 export function ensureFloat(param: any, defaultValue: number = 0): number {
+  if (typeof param === "number") return Number.isFinite(param) ? param : defaultValue;
   const str = ensureString(param);
   const num = parseFloat(str);
   return isNaN(num) ? defaultValue : num;
 }
 
+export function parseFiniteNumber(param: unknown): number | undefined {
+  if (typeof param !== "number" && (typeof param !== "string" || !param.trim())) return undefined;
+  const value = Number(param);
+  return Number.isFinite(value) ? value : undefined;
+}
+
 export function ensureBoolean(param: any, defaultValue: boolean = false): boolean {
+  if (typeof param === "boolean") return param;
   const str = ensureString(param).toLowerCase();
   if (str === 'true' || str === '1') return true;
   if (str === 'false' || str === '0') return false;

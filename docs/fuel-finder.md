@@ -4,7 +4,12 @@ The Finder reads from the `fuel_finder_*` PostgreSQL tables when `DATABASE_URL` 
 
 ## Database setup
 
-Apply `migrations/0001_fuel_finder.sql` to the Supabase database before enabling `DATABASE_URL` for the application. This migration creates the station directory, price observations, submitted availability reports, one-time price alerts, and in-app notification events. Do not expose a Supabase service-role key or database URL through any `VITE_*` setting.
+Review `migrations/0001_fuel_finder.sql` as part of the ordered, controlled
+procedure in [production-readiness.md](production-readiness.md); do not apply
+it blindly to an existing database. It defines the station directory, price
+observations, submitted availability reports, one-time price alerts, and
+in-app notification events. Do not expose a Supabase service-role key or
+database URL through any `VITE_*` setting.
 
 The directory starts empty. Add only confirmed stations in Admin → Fuel Finder or import them from an authorised provider; the application does not seed example stations or prices.
 

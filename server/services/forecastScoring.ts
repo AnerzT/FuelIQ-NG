@@ -47,11 +47,11 @@ export function computeForecastScore(input: ScoreInput): ScoreResult {
   else if (totalScore < 40) bias = "bearish";
   
   // Calculate expected price range
-  const latestPrice = priceHistory.length > 0 
-    ? priceHistory.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())[0]?.price 
-    : 620;
-  
-  const basePrice = latestPrice || 620;
+  const latestPrice = [...priceHistory].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())[0]?.price;
+  if (typeof latestPrice !== "number" || !Number.isFinite(latestPrice) || latestPrice <= 0) {
+    throw new Error("A valid price observation is required to generate a forecast.");
+  }
+  const basePrice = latestPrice;
   const volatility = calculateVolatility(priceHistory);
   const expectedChange = ((totalScore - 50) / 50) * volatility * 100;
   
