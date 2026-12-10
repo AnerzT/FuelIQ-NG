@@ -1,3 +1,5 @@
+import "./env.js";
+
 function requiredSecret(name: string, value: string | undefined): string {
   if (!value || (process.env.NODE_ENV === "production" && value.length < 32)) {
     throw new Error(`${name} must be configured${process.env.NODE_ENV === "production" ? " with at least 32 characters" : ""}.`);

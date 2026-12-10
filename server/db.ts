@@ -1,8 +1,10 @@
+import "./env.js";
 import { drizzle } from "drizzle-orm/postgres-js";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { sql } from "drizzle-orm";
 import * as schema from "../shared/schema.js";
+import { databaseOptions } from "./db-config.js";
 
 let dbInstance: PostgresJsDatabase<typeof schema> | null = null;
 
@@ -18,13 +20,7 @@ export async function getDb(): Promise<PostgresJsDatabase<typeof schema>> {
     throw new Error("DATABASE_URL not set");
   }
 
-  const client = postgres(databaseUrl, {
-    max: 1,
-    idle_timeout: 20,
-    connect_timeout: 10,
-    prepare: false,
-    ...(process.env.NODE_ENV === "production" ? { ssl: "verify-full" as const } : {}),
-  });
+  const client = postgres(databaseUrl, databaseOptions(databaseUrl));
 
   dbInstance = drizzle(client, { schema });
   return dbInstance;

@@ -76,9 +76,26 @@ function execution limits.
 ## Environment
 
 Set secrets through the host's secret manager, separately for development,
-preview and production; this repository does not automatically load `.env`
-files. Never put secrets in `VITE_*` variables, client code, logs, Git, or chat.
+preview and production. For local API development only, create the
+git-ignored `server/.env.local` using `.env.example` as a guide. The server
+and Drizzle configuration load it before their configuration; existing
+process environment variables take precedence. It is not loaded in production,
+on Vercel, or during tests.
+The Vite process does not load that file. Keep it private to the local user;
+never put secrets in `VITE_*` variables, client code, logs, Git, or chat.
 Use dedicated non-production Supabase projects and credentials for testing.
+
+The supplied project URL is `https://urecrxniwhdqoetkebxk.supabase.co`.
+In Supabase's project dashboard, open **Connect** and obtain a PostgreSQL
+connection string; it is separate from the project URL and API keys. For a
+local setup, privately paste the complete string into `DATABASE_URL` in
+`server/.env.local` in VS Code. Percent-encode reserved characters in the
+password, or use a correctly encoded connection string from Supabase. The
+direct endpoint may require IPv6; select the appropriate Supabase pooler
+connection if the network does not support it. Never paste passwords into chat.
+For Vercel, set `DATABASE_URL`, `JWT_SECRET`, and `JWT_REFRESH_SECRET` in the
+project's environment-variable settings instead. Supplying this project
+reference does not establish that it is a safe staging database.
 
 - Required for the API: `JWT_SECRET` and `JWT_REFRESH_SECRET` are distinct
   secrets; production requires at least 32 characters each. `SESSION_SECRET`
@@ -86,7 +103,7 @@ Use dedicated non-production Supabase projects and credentials for testing.
   is recommended as a separate secret for verification codes; otherwise the
   access/session secret is used.
 - Database: `DATABASE_URL` is the server-only PostgreSQL connection URL.
-  Production uses TLS with certificate and hostname verification, one
+  Production and Supabase connections use TLS with certificate and hostname verification, one
   connection per warm process, and disabled prepared statements for
   transaction pooler compatibility. Use the Supabase pooler and CA trust
   appropriate to the project; verify the endpoint's certificate. A limit of
@@ -119,7 +136,10 @@ The six numbered SQL files in `migrations/` are tracked. They include a core
 baseline, fuel finder, community, messaging, storage and marketplace changes.
 The repository does **not** contain a Drizzle migration journal/snapshots or an
 automated migration command, so do not assume `drizzle-kit migrate` can safely
-apply or identify them. The baseline uses `CREATE TABLE IF NOT EXISTS` and
+apply or identify them. `drizzle-kit check` currently fails because the
+installed Drizzle Kit 0.31.10 requires a newer ORM compatibility version than
+the installed Drizzle ORM 0.33.0 provides. Reconcile and test compatible
+versions separately before using migration tooling. The baseline uses `CREATE TABLE IF NOT EXISTS` and
 overlaps later migrations; existing tables can cause later `CREATE TABLE IF NOT
 EXISTS` statements to skip intended constraints. Some migrations replace
 constraints, create policies/functions, and access Supabase Storage. Their
@@ -171,7 +191,7 @@ Review fixes and compatibility rather than applying breaking upgrades blindly.
 
 ## Local verification performed
 
-`npm install`, `npm test` (nine passed; the opt-in PostgreSQL test was skipped
+`npm install`, `npm test` (eleven passed; the opt-in PostgreSQL test was skipped
 in the default run), `npm run typecheck`, and
 `npm run build` succeeded. The build reported a large client bundle and
 Browserslist/PostCSS warnings. Isolated local HTTP tests covered registration,
